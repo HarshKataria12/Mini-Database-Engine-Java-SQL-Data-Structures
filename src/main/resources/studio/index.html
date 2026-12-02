@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MiniDB Studio</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1c2330; --muted: #667085; --border: #e0e4ea;
+    --accent: #2f6fed; --accent-text: #ffffff; --danger: #c0392b; --ok: #1f8a4c; --code-bg: #f0f2f6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151b; --panel: #1a1f29; --text: #e6e9ef; --muted: #8b95a7; --border: #2a3140;
+      --accent: #5b8cff; --accent-text: #0b0f17; --danger: #ff7a6b; --ok: #4cc38a; --code-bg: #141821;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border); }
+  header h1 { font-size: 16px; margin: 0; font-weight: 650; }
+  header .tag { color: var(--muted); font-size: 12px; }
+  #txn { margin-left: auto; font-size: 12px; padding: 2px 8px; border-radius: 10px; background: var(--code-bg); color: var(--muted); }
+  #txn.active { background: var(--accent); color: var(--accent-text); }
+  main { display: grid; grid-template-columns: 260px 1fr; gap: 12px; padding: 12px 16px; align-items: start; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+  section { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
+  section > h2 { margin: 0; padding: 10px 12px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); border-bottom: 1px solid var(--border); }
+  #schema { padding: 6px 8px 10px; max-height: 70vh; overflow: auto; }
+  .tbl { margin: 4px 0; }
+  .tbl > button { all: unset; cursor: pointer; font-weight: 600; padding: 2px 4px; border-radius: 4px; display: block; width: 100%; }
+  .tbl > button:hover { background: var(--code-bg); }
+  .tbl small { color: var(--muted); font-weight: 400; }
+  .cols { margin: 2px 0 6px 14px; color: var(--muted); font-size: 12.5px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  .cols div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cols .idx { color: var(--accent); }
+  .workspace { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  textarea { width: 100%; min-height: 150px; resize: vertical; border: 0; outline: 0; padding: 12px; background: transparent; color: var(--text);
+    font: 13.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--border); }
+  button.btn { border: 1px solid var(--border); background: var(--panel); color: var(--text); padding: 6px 12px; border-radius: 6px; cursor: pointer; font: inherit; }
+  button.btn:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+  .status { color: var(--muted); margin-left: auto; font-size: 12.5px; }
+  .status.err { color: var(--danger); }
+  #results { padding: 12px; display: flex; flex-direction: column; gap: 14px; min-height: 60px; }
+  .scroll { overflow: auto; max-height: 50vh; border: 1px solid var(--border); border-radius: 6px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { padding: 5px 10px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th { position: sticky; top: 0; background: var(--code-bg); font-weight: 600; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.null { color: var(--muted); font-style: italic; }
+  pre.plan { margin: 0; padding: 12px; background: var(--code-bg); border-radius: 6px; overflow: auto; font: 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+  .msg { color: var(--ok); font-weight: 500; }
+  .meta { color: var(--muted); font-size: 12.5px; margin-top: 4px; }
+  #history { padding: 6px 8px 10px; max-height: 24vh; overflow: auto; }
+  #history button { all: unset; display: block; cursor: pointer; padding: 3px 4px; border-radius: 4px; font: 12.5px ui-monospace, Menlo, monospace; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%; }
+  #history button:hover { background: var(--code-bg); color: var(--text); }
+  .empty { color: var(--muted); padding: 8px 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>MiniDB Studio</h1>
+  <span class="tag">B+ Tree indexes · WAL recovery · cost-based planner</span>
+  <span id="txn">autocommit</span>
+</header>
+<main>
+  <aside style="display:flex;flex-direction:column;gap:12px;min-width:0">
+    <section><h2>Schema</h2><div id="schema"></div></section>
+    <section><h2>History</h2><div id="history"></div></section>
+  </aside>
+  <div class="workspace">
+    <section>
+      <textarea id="sql" spellcheck="false" placeholder="Write SQL here — Ctrl/Cmd+Enter to run">SELECT 'hello from MiniDB' AS greeting;</textarea>
+      <div class="bar">
+        <button class="btn primary" id="run">Run ⌘↵</button>
+        <button class="btn" id="explain">Explain</button>
+        <button class="btn" id="analyze">Explain Analyze</button>
+        <button class="btn" id="demo" hidden>Load demo data</button>
+        <span class="status" id="status"></span>
+      </div>
+    </section>
+    <section><h2>Results</h2><div id="results"><div class="empty">Run a query to see results.</div></div></section>
+  </div>
+</main>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const sql = $('sql'), results = $('results'), status = $('status');
+  let history = [];
+  try { history = JSON.parse(localStorage.getItem('minidb-history') || '[]'); } catch (e) { history = []; }
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function setStatus(text, isErr) { status.textContent = text; status.className = 'status' + (isErr ? ' err' : ''); }
+
+  async function api(path, method, body) {
+    const res = await fetch(path, { method, body, headers: body ? { 'Content-Type': 'text/plain' } : {} });
+    return res.json();
+  }
+
+  function renderTable(columns, rows) {
+    if (columns.length === 1 && columns[0] === 'QUERY PLAN') {
+      return el('pre', 'plan', rows.map((r) => r[0]).join('\n'));
+    }
+    const wrap = el('div', 'scroll');
+    const t = el('table');
+    const head = el('tr');
+    columns.forEach((c) => head.appendChild(el('th', '', c)));
+    t.appendChild(head);
+    rows.forEach((r) => {
+      const tr = el('tr');
+      r.forEach((v) => {
+        const td = el('td');
+        if (v === null) { td.className = 'null'; td.textContent = 'NULL'; }
+        else if (typeof v === 'number') { td.className = 'num'; td.textContent = String(v); }
+        else td.textContent = String(v);
+        tr.appendChild(td);
+      });
+      t.appendChild(tr);
+    });
+    wrap.appendChild(t);
+    return wrap;
+  }
+
+  function show(data) {
+    results.textContent = '';
+    if (!data.ok) { setStatus(data.error, true); results.appendChild(el('div', 'empty', 'No results.')); return; }
+    data.results.forEach((r) => {
+      const box = el('div');
+      if (r.columns.length) {
+        box.appendChild(renderTable(r.columns, r.rows));
+        box.appendChild(el('div', 'meta', r.message));
+      } else {
+        box.appendChild(el('div', 'msg', r.message));
+      }
+      results.appendChild(box);
+    });
+    setStatus(data.ms.toFixed(2) + ' ms', false);
+    $('txn').textContent = data.inTransaction ? 'in transaction' : 'autocommit';
+    $('txn').className = data.inTransaction ? 'active' : '';
+  }
+
+  async function run(prefix) {
+    const text = sql.value.trim();
+    if (!text) return;
+    const body = prefix ? prefix + ' ' + text.replace(/;\s*$/, '') : text;
+    setStatus('running…', false);
+    try {
+      show(await api('/api/query', 'POST', body));
+      if (!prefix) remember(text);
+    } catch (e) { setStatus('Request failed: ' + e, true); }
+    loadSchema();
+  }
+
+  function remember(text) {
+    history = [text].concat(history.filter((h) => h !== text)).slice(0, 25);
+    try { localStorage.setItem('minidb-history', JSON.stringify(history)); } catch (e) { /* storage unavailable */ }
+    renderHistory();
+  }
+  function renderHistory() {
+    const box = $('history');
+    box.textContent = '';
+    if (!history.length) { box.appendChild(el('div', 'empty', 'Nothing yet.')); return; }
+    history.forEach((h) => {
+      const b = el('button', '', h.replace(/\s+/g, ' '));
+      b.title = h;
+      b.onclick = () => { sql.value = h; sql.focus(); };
+      box.appendChild(b);
+    });
+  }
+
+  async function loadSchema() {
+    try {
+      const data = await api('/api/schema', 'GET');
+      const box = $('schema');
+      box.textContent = '';
+      $('demo').hidden = data.tables.length > 0;
+      if (!data.tables.length) { box.appendChild(el('div', 'empty', 'No tables yet.')); return; }
+      data.tables.forEach((t) => {
+        const wrap = el('div', 'tbl');
+        const b = el('button');
+        b.appendChild(document.createTextNode(t.name + ' '));
+        b.appendChild(el('small', '', '· ' + t.rows + ' rows'));
+        b.onclick = () => { sql.value = 'SELECT * FROM ' + t.name + ' LIMIT 20;'; sql.focus(); };
+        wrap.appendChild(b);
+        const cols = el('div', 'cols');
+        t.columns.forEach((c) => cols.appendChild(el('div', '', c.name + ' ' + c.type + (c.pk ? ' 🔑' : ''))));
+        t.indexes.forEach((i) => cols.appendChild(el('div', 'idx', '⚡ ' + i)));
+        wrap.appendChild(cols);
+        box.appendChild(wrap);
+      });
+    } catch (e) { /* ignore transient errors */ }
+  }
+
+  $('run').onclick = () => run('');
+  $('explain').onclick = () => run('EXPLAIN');
+  $('analyze').onclick = () => run('EXPLAIN ANALYZE');
+  $('demo').onclick = async () => {
+    const d = await api('/api/demo', 'POST', 'x');
+    setStatus(d.ok ? d.message : d.error, !d.ok);
+    loadSchema();
+  };
+  sql.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); run(''); }
+  });
+  renderHistory();
+  loadSchema();
+})();
+</script>
+</body>
+</html>
